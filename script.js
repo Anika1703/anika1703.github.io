@@ -1,8 +1,11 @@
 'use strict';
 
 // Core content and links work without JavaScript. This adds filtering and figure previews.
+const filterBar = document.querySelector('.filters');
 const filters = document.querySelectorAll('[data-filter]');
 const papers = [...document.querySelectorAll('.paper[data-category]')];
+const groups = [...document.querySelectorAll('.research-group')];
+if (filterBar && papers.length) filterBar.hidden = false;
 filters.forEach(button => {
   button.addEventListener('click', () => {
     const category = button.dataset.filter;
@@ -13,6 +16,7 @@ filters.forEach(button => {
       paper.hidden = !show;
       if (show) visible++;
     });
+    groups.forEach(group => { group.hidden = !group.querySelector('.paper:not([hidden])'); });
     const status = document.getElementById('filter-status');
     if (status) status.textContent = `${visible} research ${visible === 1 ? 'project' : 'projects'} shown.`;
   });
