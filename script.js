@@ -14,9 +14,12 @@ filters.forEach(button => {
     papers.forEach(paper => {
       const show = category === 'all' || paper.dataset.category.split(' ').includes(category);
       paper.hidden = !show;
+      if (!show) paper.querySelectorAll('video').forEach(video => video.pause());
       if (show) visible++;
     });
     groups.forEach(group => { group.hidden = !group.querySelector('.paper:not([hidden])'); });
+    const thesis = document.querySelector('#research .thesis');
+    if (thesis) thesis.hidden = !['all','nlp'].includes(category);
     const status = document.getElementById('filter-status');
     if (status) status.textContent = `${visible} research ${visible === 1 ? 'project' : 'projects'} shown.`;
   });
@@ -58,11 +61,9 @@ if (dialog && typeof dialog.showModal === 'function') {
   dialog.addEventListener('close', () => { document.body.style.overflow = ''; });
 }
 
-// Between media controls
+// Project media controls
 
-(() => {
-  const media = document.getElementById('between-media');
-  if (!media) return;
+document.querySelectorAll('#between-media, #elif-media').forEach(media => {
   const buttons = [...media.querySelectorAll('[data-show-media]')];
   const views = [...media.querySelectorAll('[data-media-view]')];
   const video = media.querySelector('video');
@@ -77,8 +78,8 @@ if (dialog && typeof dialog.showModal === 'function') {
   if (article && typeof MutationObserver !== 'undefined') {
     new MutationObserver(() => { if (article.hidden) video.pause(); }).observe(article, { attributes: true, attributeFilter: ['hidden'] });
   }
-  showMedia('figure');
-})();
+  showMedia(views[0].dataset.mediaView);
+});
 
 // Keep the scroll thumb visible even when the OS hides native scrollbars.
 if (window.ResizeObserver) {
@@ -112,4 +113,92 @@ if (window.ResizeObserver) {
     new ResizeObserver(draw).observe(text);
     draw();
   }
+}
+
+// Keep the project readable when the recording is unavailable.
+const demo = document.querySelector('#elif video');
+if (demo) {
+  const fallback = demo.parentElement.querySelector('.demo-fallback');
+  function showDemoFallback() {
+    demo.hidden = true;
+    demo.nextElementSibling.hidden = true;
+    fallback.hidden = false;
+    if (demo.error?.code === 3 || demo.error?.code === 4) {
+      fallback.lastElementChild.textContent = 'Two Sum demo unavailable';
+    }
+  }
+  demo.addEventListener('error', showDemoFallback);
+  if (demo.error) showDemoFallback();
+}
+
+// Render the first page only when the project is near the viewport.
+// The original PDF link remains usable if the preview cannot load.
+const preview = document.getElementById('elif-preview');
+if (preview) {
+  async function loadDiagram() {
+    const viewer = document.getElementById('elif-viewer');
+    let pdf;
+    try {
+      const lib = await import('./vendor/pdfjs/pdf.min.mjs');
+      lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+      pdf = await lib.getDocument({url:preview.href, isEvalSupported:false}).promise;
+      const page = await pdf.getPage(1);
+      const base = page.getViewport({scale:1});
+      async function render(limit) {
+        const viewport = page.getViewport({scale:limit / Math.max(base.width, base.height)});
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({canvasContext:canvas.getContext('2d'), viewport}).promise;
+        return canvas;
+      }
+      const thumb = await render(850);
+      preview.firstElementChild.replaceWith(thumb);
+      if (!viewer?.showModal) return;
+      const pan = viewer.querySelector('.diagram-pan');
+      const [minus,fit,plus,close] = viewer.querySelectorAll('button');
+      let zoom = 1, full;
+      function resize(value) {
+        const x = (pan.scrollLeft + pan.clientWidth/2) / pan.scrollWidth;
+        const y = (pan.scrollTop + pan.clientHeight/2) / pan.scrollHeight;
+        zoom = Math.max(1, Math.min(6,value));
+        const width = Math.min(pan.clientWidth,pan.clientHeight*base.width/base.height);
+        pan.firstElementChild.style.width = Math.floor(width*zoom)+'px';
+        pan.scrollLeft = x*pan.scrollWidth-pan.clientWidth/2;
+        pan.scrollTop = y*pan.scrollHeight-pan.clientHeight/2;
+        minus.disabled = zoom===1;
+        plus.disabled = zoom===6;
+      }
+      preview.addEventListener('click', async event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        viewer.showModal();
+        if (!pan.firstElementChild) {
+          const copy = thumb.cloneNode();
+          copy.getContext('2d').drawImage(thumb,0,0);
+          pan.append(copy);
+        }
+        resize(1);
+        if (!full) {
+          full = render(3400).then(canvas=>{
+            pan.replaceChildren(canvas);
+            if (viewer.open) resize(zoom);
+          }).catch(()=>{full=null});
+        }
+      });
+      minus.onclick = ()=>resize(zoom/1.5);
+      fit.onclick = ()=>resize(1);
+      plus.onclick = ()=>resize(zoom*1.5);
+      close.onclick = ()=>viewer.close();
+      window.addEventListener('resize',()=>{if(viewer.open && pan.firstElementChild) resize(zoom)});
+    } catch {
+      preview.querySelector('.figure-hint').textContent = 'Open PDF ↗';
+    }
+  }
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){observer.disconnect();loadDiagram()}
+    },{rootMargin:'450px'});
+    observer.observe(preview);
+  } else loadDiagram();
 }
