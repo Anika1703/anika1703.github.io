@@ -57,3 +57,59 @@ if (dialog && typeof dialog.showModal === 'function') {
   });
   dialog.addEventListener('close', () => { document.body.style.overflow = ''; });
 }
+
+// Between media controls
+
+(() => {
+  const media = document.getElementById('between-media');
+  if (!media) return;
+  const buttons = [...media.querySelectorAll('[data-show-media]')];
+  const views = [...media.querySelectorAll('[data-media-view]')];
+  const video = media.querySelector('video');
+  media.querySelector('.media-toggle').hidden = false;
+  function showMedia(name) {
+    if (name !== 'video') video.pause();
+    buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.showMedia === name)));
+    views.forEach(view => { view.hidden = view.dataset.mediaView !== name; });
+  }
+  buttons.forEach(button => button.addEventListener('click', () => showMedia(button.dataset.showMedia)));
+  const article = media.closest('article');
+  if (article && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => { if (article.hidden) video.pause(); }).observe(article, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  showMedia('figure');
+})();
+
+// Keep the scroll thumb visible even when the OS hides native scrollbars.
+if (window.ResizeObserver) {
+  for (const box of document.querySelectorAll('.description')) {
+    const text = box.querySelector('.description-copy');
+    const track = box.querySelector('.scroll-track');
+    const thumb = track.firstElementChild;
+    function draw() {
+      if (!text.clientHeight) return;
+      const range = text.scrollHeight - text.clientHeight;
+      box.classList.toggle('scrollable', range > 1);
+      text.tabIndex = range > 1 ? 0 : -1;
+      if (range <= 1) return;
+      thumb.style.height = Math.max(26, track.clientHeight * text.clientHeight / text.scrollHeight) + 'px';
+      thumb.style.top = (track.clientHeight - thumb.offsetHeight) * text.scrollTop / range + 'px';
+    }
+    let offset;
+    function drag(event) {
+      const y = event.clientY - track.getBoundingClientRect().top - offset;
+      text.scrollTop = y * (text.scrollHeight - text.clientHeight) / Math.max(1, track.clientHeight - thumb.offsetHeight);
+    }
+    track.onpointerdown = event => {
+      track.setPointerCapture(event.pointerId);
+      offset = event.target === thumb ? event.clientY - thumb.getBoundingClientRect().top : thumb.offsetHeight / 2;
+      drag(event);
+    };
+    track.onpointermove = event => {
+      if (track.hasPointerCapture(event.pointerId)) drag(event);
+    };
+    text.addEventListener('scroll', draw);
+    new ResizeObserver(draw).observe(text);
+    draw();
+  }
+}
